@@ -90,5 +90,24 @@ cd ~/Developer/raycast-ai-toolbox
 - [ ] 全程**不需要 Raycast Pro**（用的是自有 Key，不是内置 AI）。
 - [ ] 未调用 Raycast 内置 AI API。
 
+## 13. Windows 真机验证（#3）
+
+前置：Windows 10/11（x64/ARM64）、已装 **Raycast for Windows**、Node ≥ 20、git。
+```powershell
+cd raycast-ai-toolbox
+npm install
+.\node_modules\.bin\ray develop   # 常驻；看到 built extension successfully
+```
+在 Raycast 内配置（同 macOS，用 Preferences 填 Key/Model，勿贴聊天），然后复跑第 1–12 节，重点确认：
+
+| 项 | 预期（Windows） | 结果 |
+|---|---|---|
+| 快捷键 | 新建 `Ctrl+N`、切换 `Ctrl+J`、复制完整对话、重新生成 `Ctrl+R`、剪贴板 `Ctrl+Shift+V` 均生效 | |
+| 流式/多轮/停止/复制 | 与 macOS 行为一致 | |
+| 动态模型 | `/models` 正常，失败时仍可手动模型对话 | |
+| 会话持久化 | 重启 Raycast 回到最近会话 | |
+| 构建 | `.\node_modules\.bin\ray build -e dist -o dist` exit 0 | |
+| 无 macOS 依赖 | 全程不报缺 AppleScript / run-applescript | |
+
 ---
 把每行结果填好后贴回给我（或截图文字），我据此记录并判断 #2 是否通过、有无需要修的项。
