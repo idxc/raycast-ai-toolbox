@@ -27,7 +27,7 @@
 ### Stage 1 — 真实 DeepSeek 冒烟测试脚手架
 - 新增 `scripts/smoke.ts`：复用真实 `src/lib` 模块，逐项验证 API Key 读取 / Base URL / Model ID / 单轮 / SSE 流式 / 多轮上下文 / 主动停止 / 错误映射；输出全程脱敏，密钥不打印、不写日志、不写 LocalStorage。
 - 新增 npm 脚本 `smoke`、`smoke:probe`；`.smoke.env.example`；`.gitignore` 忽略 `.smoke.env` / `.env`。
-- 已在 macOS 对 `api.deepseek.com` 实测无凭据探针：连通、Base URL 正确、真实 HTTP 401 → 映射提示生效。认证类检查需用户本地 Key 运行，未声称通过。
+- 已在 macOS 用用户本地 Key 跑通 `npm run smoke`，对真实 `api.deepseek.com` **8/8 全过**：Key 读取（脱敏 `••••a95b` len=35）、Base URL、Model 自动发现（`deepseek-v4-pro`，共 2 个）、单轮、SSE 增量流式（实测 369 个增量事件：content=69 / reasoning=300）、多轮上下文（正确返回被引用值 4217）、主动停止（在 3 个 token 处中断）、真实 HTTP 401 错误映射。全程密钥不打印、不写日志、不写 LocalStorage。
 
 ### Stage 2 — 多会话历史（P0）
 - 新增 `src/lib/kv.ts`（KV 抽象）、`src/lib/session-repo.ts`（会话仓储：新建/切换/删除/自动标题/最近优先/上限/重启恢复，可注入时钟与 id 以便测试）。
@@ -60,4 +60,5 @@
   - `node --import tsx --test` 通过：**41/41**（url 7、sse 8、provider 8、conversation 5、session-repo 9、models 3，含各阶段新增测试，V0.1 的 29 项保持通过）。
   - `ray build -e dist -o dist` 成功（exit 0；Stage 1/2/3/4 各阶段后均重新构建通过），产出 dist/chat.js、dist/configure.js、dist/package.json、dist/plugin.json。
 - 未验证：Windows 实际运行（本机仅 macOS）。代码层面已保证无 macOS 专属依赖（无 AppleScript / run-applescript），跨平台快捷键齐备。
-- 未做真实联网调用 DeepSeek（需要有效 API Key，且不在无凭据环境中测试）。SSE / 取消 / 超时 / 错误映射已用 mock fetch 单测覆盖。
+- ✅ **真实联网验证已完成**：用用户本地 Key 对真实 `api.deepseek.com` 跑通 `npm run smoke`（8/8），认证类成功路径为真实调用、非 mock；密钥输出全程脱敏。
+- ⏳ 尚未完成：Raycast 内 UI 手测、Windows 真机（见 Stage 5）、发布到 Store、品牌图标替换。

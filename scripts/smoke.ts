@@ -169,16 +169,19 @@ async function main(): Promise<void> {
     timeoutMs,
   };
 
-  // Check 4/5 — single-turn streaming SSE.
+  // Check 4/5 — single-turn + incremental SSE streaming.
+  // Streaming is proven by observing >1 incremental SSE event; a reasoning
+  // model may put most deltas in reasoning_content, so count both channels.
   {
     const ctrl = new AbortController();
     let answer = "";
     let reasoning = "";
     let contentCalls = 0;
+    let reasoningCalls = 0;
     try {
       await streamChatCompletion(
         cfg,
-        buildMessages([], "用一个词回答：1+1 等于几？", { maxTurns: 10 }),
+        buildMessages([], "请用三句话介绍手冲咖啡的基本步骤。", { maxTurns: 10 }),
         {
           onContent: (t) => {
             answer += t;
@@ -186,6 +189,7 @@ async function main(): Promise<void> {
           },
           onReasoning: (t) => {
             reasoning += t;
+            reasoningCalls += 1;
           },
         },
         ctrl.signal,
@@ -195,10 +199,11 @@ async function main(): Promise<void> {
         answer.trim().length > 0,
         `回答长度=${answer.trim().length}${reasoning ? `，reasoning 长度=${reasoning.length}` : ""}`,
       );
+      const deltas = contentCalls + reasoningCalls;
       record(
         "SSE 流式输出",
-        contentCalls > 1,
-        `content 回调次数=${contentCalls}`,
+        deltas > 1,
+        `增量事件数=${deltas}（content=${contentCalls}, reasoning=${reasoningCalls}）`,
       );
     } catch (error) {
       record("单轮对话", false, error instanceof Error ? error.message : String(error));

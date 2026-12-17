@@ -61,6 +61,8 @@ Windows 实际运行需在 Windows 版 Raycast 中执行 `ray develop` / `ray bu
 
 ## 真实 DeepSeek 冒烟测试（Stage 1）
 
+> 状态：✅ 已用本地 Key 对真实 `api.deepseek.com` 跑通 `npm run smoke`，8/8 通过（输出脱敏）。
+
 真实接口测试**必须由用户在本地完成**；密钥只能通过环境变量或 `.smoke.env`（已 gitignore）提供，**切勿粘贴到聊天**。脚本复用 `src/lib` 真实代码，逐项验证：API Key 读取、Base URL、Model ID、单轮、SSE 流式、多轮上下文、主动停止、错误映射，输出**全程脱敏**，密钥不打印、不写日志、不写 LocalStorage。
 
 ```bash
