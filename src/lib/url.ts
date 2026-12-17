@@ -23,7 +23,9 @@ export function normalizeBaseUrl(raw: string | undefined): string {
     throw new Error("Base URL 必须使用 http:// 或 https:// 协议。");
   }
   if (url.username || url.password) {
-    throw new Error("Base URL 不要内嵌用户名或密码，API Key 请在密码配置项中填写。");
+    throw new Error(
+      "Base URL 不要内嵌用户名或密码，API Key 请在密码配置项中填写。",
+    );
   }
   if (url.search || url.hash) {
     throw new Error("Base URL 不要包含查询参数或片段（#）。");

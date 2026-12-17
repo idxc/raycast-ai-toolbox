@@ -62,9 +62,7 @@ export function parseChunk(raw: string): StreamDelta {
  * `flush` at stream end. `onDelta` is invoked for every complete data event.
  * This is intentionally decoupled from fetch/network so it can be unit tested.
  */
-export function createSSEAccumulator(
-  onDelta: (delta: StreamDelta) => void,
-): {
+export function createSSEAccumulator(onDelta: (delta: StreamDelta) => void): {
   push: (text: string) => void;
   flush: () => void;
   readonly done: boolean;

@@ -4,7 +4,11 @@
 
 import { LocalStorage } from "@raycast/api";
 import type { KV } from "./kv";
-import { createSessionRepo, MAX_SESSIONS, MAX_TURNS_PER_SESSION } from "./session-repo";
+import {
+  createSessionRepo,
+  MAX_SESSIONS,
+  MAX_TURNS_PER_SESSION,
+} from "./session-repo";
 
 const raycastKV: KV = {
   async get(key: string): Promise<string | null> {

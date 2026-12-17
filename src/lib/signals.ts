@@ -24,11 +24,9 @@ export function combineSignals(signals: AbortSignal[]): AbortSignal {
       controller.abort(signal.reason);
       return controller.signal;
     }
-    signal.addEventListener(
-      "abort",
-      () => controller.abort(signal.reason),
-      { once: true },
-    );
+    signal.addEventListener("abort", () => controller.abort(signal.reason), {
+      once: true,
+    });
   }
   return controller.signal;
 }
@@ -53,8 +51,8 @@ export function timeoutSignal(ms: number): AbortSignal {
 /** True when an error represents an abort/cancellation rather than a failure. */
 export function isAbortError(error: unknown): boolean {
   return (
-    error instanceof DOMException && error.name === "AbortError"
-  ) ||
+    (error instanceof DOMException && error.name === "AbortError") ||
     (error instanceof Error &&
-      (error.name === "AbortError" || /timed out|aborted/i.test(error.message)));
+      (error.name === "AbortError" || /timed out|aborted/i.test(error.message)))
+  );
 }

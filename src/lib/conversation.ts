@@ -22,9 +22,7 @@ export function buildMessages(
   const system = opts.systemPrompt?.trim();
   if (system) messages.push({ role: "system", content: system });
 
-  const completed = turns.filter(
-    (t) => t.query.trim() && t.answer.trim(),
-  );
+  const completed = turns.filter((t) => t.query.trim() && t.answer.trim());
   const window =
     opts.maxTurns > 0 ? completed.slice(-opts.maxTurns) : completed;
 

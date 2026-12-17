@@ -3,15 +3,19 @@
   "title": "Raycast AI Toolbox",
   "description": "Lightweight DeepSeek AI chat in Raycast, powered by your own API key. No Raycast Pro, no built-in AI.",
   "icon": "icon.png",
-  "author": "Raycast AI Toolbox contributors",
+  "author": "idxc",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/idxc/raycast-ai-toolbox.git"
+  },
   "platforms": [
     "macOS",
     "Windows"
   ],
   "categories": [
     "Productivity",
-    "AI"
+    "Developer Tools"
   ],
   "engines": {
     "node": ">=20"

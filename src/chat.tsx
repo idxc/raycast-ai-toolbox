@@ -193,7 +193,9 @@ export default function ChatCommand() {
     setModelsLoading(true);
     setModelsError("");
     try {
-      setAvailableModels(await fetchModels({ apiKey: key, baseUrl: base }, ctrl.signal));
+      setAvailableModels(
+        await fetchModels({ apiKey: key, baseUrl: base }, ctrl.signal),
+      );
     } catch (error) {
       setModelsError(error instanceof Error ? error.message : String(error));
     } finally {

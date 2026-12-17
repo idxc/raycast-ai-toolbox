@@ -19,7 +19,9 @@ export function sessionKey(id: string): string {
 export function deriveTitle(query: string): string {
   const firstLine = (query.trim().split(/\r?\n/)[0] ?? "").trim();
   if (!firstLine) return "新对话";
-  return firstLine.length > 40 ? `${firstLine.slice(0, 40).trimEnd()}…` : firstLine;
+  return firstLine.length > 40
+    ? `${firstLine.slice(0, 40).trimEnd()}…`
+    : firstLine;
 }
 
 export function summarize(session: Session): SessionSummary {
@@ -48,15 +50,21 @@ function toTurn(raw: Record<string, unknown>): Turn {
   };
 }
 
-function normalizeSession(input: Record<string, unknown>, fallbackId: string): Session {
+function normalizeSession(
+  input: Record<string, unknown>,
+  fallbackId: string,
+): Session {
   const rawTurns = Array.isArray(input.turns) ? input.turns : [];
   const turns = rawTurns
-    .filter((t): t is Record<string, unknown> => typeof t === "object" && t !== null)
+    .filter(
+      (t): t is Record<string, unknown> => typeof t === "object" && t !== null,
+    )
     .map(toTurn)
     .slice(-MAX_TURNS_PER_SESSION);
   return {
     id: typeof input.id === "string" ? input.id : fallbackId,
-    title: typeof input.title === "string" && input.title ? input.title : "新对话",
+    title:
+      typeof input.title === "string" && input.title ? input.title : "新对话",
     createdAt: typeof input.createdAt === "number" ? input.createdAt : 0,
     updatedAt: typeof input.updatedAt === "number" ? input.updatedAt : 0,
     model: typeof input.model === "string" ? input.model : "",
@@ -91,10 +99,7 @@ export interface SessionRepo {
   ensureActive(model?: string): Promise<Session>;
 }
 
-export function createSessionRepo(
-  kv: KV,
-  deps: RepoDeps = {},
-): SessionRepo {
+export function createSessionRepo(kv: KV, deps: RepoDeps = {}): SessionRepo {
   const now = deps.now ?? ((): number => Date.now());
   const newId =
     deps.newId ??
@@ -141,17 +146,24 @@ export function createSessionRepo(
   }
 
   async function saveSession(session: Session): Promise<void> {
-    const turns = session.turns.slice(-maxTurns).map((t) =>
-      t.status === "streaming" ? { ...t, status: "stopped" as const } : t,
-    );
+    const turns = session.turns
+      .slice(-maxTurns)
+      .map((t) =>
+        t.status === "streaming" ? { ...t, status: "stopped" as const } : t,
+      );
     const stored: Session = { ...session, turns, updatedAt: now() };
     await kv.set(sessionKey(stored.id), JSON.stringify(stored));
 
     const index = await readIndex();
-    const next = [summarize(stored), ...index.filter((s) => s.id !== stored.id)];
+    const next = [
+      summarize(stored),
+      ...index.filter((s) => s.id !== stored.id),
+    ];
     const dedup = new Map<string, SessionSummary>();
     for (const s of next) dedup.set(s.id, s);
-    const sorted = [...dedup.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+    const sorted = [...dedup.values()].sort(
+      (a, b) => b.updatedAt - a.updatedAt,
+    );
     const kept = sorted.slice(0, maxSessions);
     const dropped = sorted.slice(maxSessions);
     await writeIndex(kept);
@@ -166,7 +178,7 @@ export function createSessionRepo(
     const kept = index.filter((s) => s.id !== id);
     await writeIndex(kept);
     const active = await getActiveId();
-    const nextActiveId = active === id ? kept[0]?.id ?? null : active;
+    const nextActiveId = active === id ? (kept[0]?.id ?? null) : active;
     await setActiveId(nextActiveId);
     return { nextActiveId };
   }
