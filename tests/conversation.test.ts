@@ -40,7 +40,7 @@ test("buildMessages: windows to the most recent maxTurns", () => {
   const turns = [turn(1, "q1", "a1"), turn(2, "q2", "a2"), turn(3, "q3", "a3")];
   const messages = buildMessages(turns, "q4", { maxTurns: 2 });
   assert.equal(messages.length, 5);
-  assert.equal(messages[1].content, "q2");
+  assert.equal(messages[0].content, "q2");
   assert.equal(messages[messages.length - 2].content, "a3");
 });
 

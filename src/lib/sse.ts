@@ -124,10 +124,18 @@ export function createSSEAccumulator(
 export async function readSSE(
   body: ReadableStream<Uint8Array>,
   onDelta: (delta: StreamDelta) => void,
+  signal?: AbortSignal,
 ): Promise<void> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   const acc = createSSEAccumulator(onDelta);
+  const onAbort = () => {
+    void reader.cancel();
+  };
+  if (signal) {
+    if (signal.aborted) reader.cancel();
+    else signal.addEventListener("abort", onAbort, { once: true });
+  }
   try {
     while (!acc.done) {
       const { value, done } = await reader.read();
@@ -138,6 +146,7 @@ export async function readSSE(
       }
     }
   } finally {
+    if (signal) signal.removeEventListener("abort", onAbort);
     await reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }

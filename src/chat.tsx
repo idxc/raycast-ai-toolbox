@@ -9,6 +9,7 @@ import {
   Clipboard,
   getPreferenceValues,
   Icon,
+  Keyboard,
   List,
   openExtensionPreferences,
   showToast,
@@ -310,10 +311,7 @@ export default function ChatCommand() {
         <Action
           title={last.status === "error" ? "重试上一条请求" : "重新生成回答"}
           icon={Icon.ArrowClockwise}
-          shortcut={{
-            macOS: { modifiers: ["cmd"], key: "r" },
-            Windows: { modifiers: ["ctrl"], key: "r" },
-          }}
+          shortcut={Keyboard.Shortcut.Common.Refresh}
           onAction={() => send(last.query, true)}
         />
       ) : null}
@@ -354,7 +352,7 @@ export default function ChatCommand() {
           id={`turn-${turn.id}-reasoning`}
           title="推理过程"
           detail={<List.Item.Detail markdown={turn.reasoning} />}
-          icon={Icon.Lightbulb}
+          icon={Icon.LightBulb}
           actions={actions}
         />
       ) : null}
@@ -363,7 +361,7 @@ export default function ChatCommand() {
         <List.Item
           id={`turn-${turn.id}-waiting`}
           title="等待首字…"
-          icon={Icon.Spinner}
+          icon={Icon.Dot}
           actions={actions}
         />
       ) : null}
@@ -414,7 +412,7 @@ export default function ChatCommand() {
                   title={
                     showReasoning[turn.id] ? "隐藏推理过程" : "查看推理过程"
                   }
-                  icon={Icon.Lightbulb}
+                  icon={Icon.LightBulb}
                   onAction={() =>
                     setShowReasoning((s) => ({
                       ...s,
@@ -432,11 +430,10 @@ export default function ChatCommand() {
 
   return (
     <List
-      navigationTitle="Raycast AI Toolbox · AI Chat"
-      navigationSubtitle={
+      navigationTitle={
         providerConfig.model
-          ? `Model: ${providerConfig.model}`
-          : "未配置 Model ID"
+          ? `AI Chat · ${providerConfig.model}`
+          : "AI Chat · 未配置 Model"
       }
       searchText={query}
       onSearchTextChange={setQuery}

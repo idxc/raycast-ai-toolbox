@@ -139,18 +139,24 @@ export async function streamChatCompletion(
   }
 
   let sawContent = false;
-  await readSSE(response.body, (delta) => {
-    if (delta.content) {
-      handlers.onContent(delta.content);
-      sawContent = true;
-    }
-    if (delta.reasoning) handlers.onReasoning(delta.reasoning);
-    if (delta.truncated && sawContent) {
-      handlers.onContent(
-        "\n\n> 回答因达到输出长度上限被截断。",
-      );
-    }
-  });
+  await readSSE(
+    response.body,
+    (delta) => {
+      if (delta.content) {
+        handlers.onContent(delta.content);
+        sawContent = true;
+      }
+      if (delta.reasoning) handlers.onReasoning(delta.reasoning);
+      if (delta.truncated && sawContent) {
+        handlers.onContent("\n\n> 回答因达到输出长度上限被截断。");
+      }
+    },
+    signal,
+  );
+
+  if (signal.aborted) {
+    throw signal.reason ?? new Error("Request aborted.");
+  }
 }
 
 export interface ModelOption {
