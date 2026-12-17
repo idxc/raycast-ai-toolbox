@@ -62,4 +62,5 @@
   - **Raycast 内 UI 手测（#2）已由用户在真实 GUI 通过**：命令加载、单轮流式、多轮上下文（答出 4217）、停止生成、复制（正文不含推理）、新建会话(⌘N)/切换会话(⌘J)/删除会话、重启恢复最近会话、动态模型下拉、查看推理。过程中发现并修复 2 个缺陷：① `<List>` 缺 `isShowingDetail` 导致回答不显示；② `Action.Pick` 在 @raycast/api 2.17.1 不存在 + 新建会话应为 ⌘N（改推送式 SessionPicker）。提交 `a8708d6`、`5906098`。
 - 未验证：Windows 实际运行（本机仅 macOS）。代码层面已保证无 macOS 专属依赖（无 AppleScript / run-applescript），跨平台快捷键齐备。
 - ✅ **真实联网验证已完成**：用用户本地 Key 对真实 `api.deepseek.com` 跑通 `npm run smoke`（8/8），认证类成功路径为真实调用、非 mock；密钥输出全程脱敏。
-- ⏳ 尚未完成：Windows 真机（见 Stage 5）、发布到 Store、品牌图标替换。
+  - **品牌图标（#5）已替换**：`scripts/gen-icon.cjs` 生成 512×512 圆角蓝底 + 白色对话气泡 + 三点 + 右上星芒（纯 Node，无外部依赖），`ray build` 通过。
+- ⏳ 尚未完成：Windows 真机（见 Stage 5）、发布到 Store。
