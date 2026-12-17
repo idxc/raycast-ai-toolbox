@@ -682,6 +682,7 @@ export default function ChatCommand() {
       searchText={query}
       onSearchTextChange={setQuery}
       filtering={false}
+      isShowingDetail={turns.length > 0}
       searchBarPlaceholder={
         turns.length ? "输入追问内容，回车发送…" : "输入问题，回车发送…"
       }
