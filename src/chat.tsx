@@ -23,9 +23,15 @@ import {
   Turn,
   TurnStatus,
 } from "./types";
-import { ProviderConfig, streamChatCompletion } from "./lib/provider";
+import {
+  ProviderConfig,
+  fetchModels,
+  streamChatCompletion,
+  type ModelOption,
+} from "./lib/provider";
 import { normalizeBaseUrl } from "./lib/url";
 import { buildMessages } from "./lib/conversation";
+import { resolveModel, modelOptions } from "./lib/models";
 import { deriveTitle } from "./lib/session-repo";
 import { sessionRepo } from "./lib/storage";
 
@@ -66,6 +72,14 @@ export default function ChatCommand() {
   const [showReasoning, setShowReasoning] = useState<Record<number, boolean>>(
     {},
   );
+  const [selectedModel, setSelectedModel] = useState("");
+  const [availableModels, setAvailableModels] = useState<ModelOption[]>([]);
+  const [modelsLoading, setModelsLoading] = useState(false);
+  const [modelsError, setModelsError] = useState("");
+  const [selectedItemId, setSelectedItemId] = useState<string | undefined>(
+    undefined,
+  );
+  const [follow, setFollow] = useState(true);
 
   const controller = useRef<AbortController | undefined>(undefined);
   const nextId = useRef(0);
@@ -81,17 +95,24 @@ export default function ChatCommand() {
   const maxTurns = parseNumber(preferences.maxContext, 10);
   const timeoutMs = parseNumber(preferences.timeout, 120) * 1000;
 
+  // Effective model: explicit dropdown selection > manual Preference > first
+  // fetched model. A failed /models fetch therefore never blocks chat.
+  const effectiveModel = useMemo(
+    () => resolveModel(selectedModel, preferences.model, availableModels),
+    [selectedModel, preferences.model, availableModels],
+  );
+
   const providerConfig = useMemo<ProviderConfig>(
     () => ({
       apiKey: preferences.apiKey ?? "",
       baseUrl: preferences.baseUrl ?? "https://api.deepseek.com/v1",
-      model: preferences.model ?? "",
+      model: effectiveModel,
       temperature: preferences.temperature?.trim()
         ? parseNumber(preferences.temperature, NaN)
         : undefined,
       timeoutMs,
     }),
-    [preferences, timeoutMs],
+    [preferences, timeoutMs, effectiveModel],
   );
 
   const baseUrlError = useMemo(() => {
@@ -103,6 +124,20 @@ export default function ChatCommand() {
     }
   }, [providerConfig.baseUrl]);
 
+  const latestItemId = useMemo(() => {
+    const t = turns.at(-1);
+    if (!t) return undefined;
+    if (t.answer) return `turn-${t.id}-answer`;
+    if (t.error) return `turn-${t.id}-error`;
+    if (t.status === "streaming") return `turn-${t.id}-waiting`;
+    return `turn-${t.id}-query`;
+  }, [turns]);
+
+  // Follow the newest item while it streams; resume re-snaps to the end.
+  useEffect(() => {
+    if (follow) setSelectedItemId(latestItemId);
+  }, [follow, latestItemId]);
+
   const refreshSummaries = useCallback(async () => {
     try {
       setSummaries(await sessionRepo.listSummaries());
@@ -110,6 +145,32 @@ export default function ChatCommand() {
       /* ignore */
     }
   }, []);
+
+  // Optional model discovery via /models; failure keeps manual model usable.
+  const loadModels = useCallback(async () => {
+    const key = preferences.apiKey ?? "";
+    const base = preferences.baseUrl ?? "https://api.deepseek.com/v1";
+    if (!key.trim()) {
+      setAvailableModels([]);
+      setModelsError("");
+      return;
+    }
+    const ctrl = new AbortController();
+    setModelsLoading(true);
+    setModelsError("");
+    try {
+      setAvailableModels(await fetchModels({ apiKey: key, baseUrl: base }, ctrl.signal));
+    } catch (error) {
+      setModelsError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setModelsLoading(false);
+    }
+  }, [preferences.apiKey, preferences.baseUrl]);
+
+  useEffect(() => {
+    const id = setTimeout(() => void loadModels(), 250);
+    return () => clearTimeout(id);
+  }, [loadModels]);
 
   // Resume the most recent session once on mount.
   useEffect(() => {
@@ -330,6 +391,7 @@ export default function ChatCommand() {
     setLoading(false);
     setShowReasoning({});
     nextId.current = 0;
+    setFollow(true);
     await refreshSummaries();
   }, [persistCurrent, providerConfig.model, refreshSummaries]);
 
@@ -349,6 +411,7 @@ export default function ChatCommand() {
       setLoading(false);
       setShowReasoning({});
       nextId.current = s.turns.reduce((m, t) => Math.max(m, t.id), 0);
+      setFollow(true);
       await sessionRepo.setActiveId(id);
       await refreshSummaries();
     },
@@ -374,6 +437,7 @@ export default function ChatCommand() {
     setRequest(undefined);
     setLoading(false);
     setShowReasoning({});
+    setFollow(true);
     await refreshSummaries();
   }, [providerConfig.model, refreshSummaries]);
 
@@ -416,6 +480,21 @@ export default function ChatCommand() {
           onAction={() => send(last.query, true)}
         />
       ) : null}
+      {latestItemId ? (
+        <Action
+          title={follow ? "暂停自动滚动" : "跳到最新并恢复"}
+          icon={Icon.ArrowDown}
+          shortcut={{
+            macOS: { modifiers: ["cmd"], key: "l" },
+            Windows: { modifiers: ["ctrl"], key: "l" },
+          }}
+          onAction={() => {
+            const next = !follow;
+            setFollow(next);
+            if (next) setSelectedItemId(latestItemId);
+          }}
+        />
+      ) : null}
       <Action
         title="新建会话"
         icon={Icon.Plus}
@@ -445,6 +524,11 @@ export default function ChatCommand() {
           if (text?.trim()) send(text);
           else void fail("剪贴板为空");
         }}
+      />
+      <Action
+        title={modelsLoading ? "正在加载模型列表…" : "刷新模型列表"}
+        icon={Icon.List}
+        onAction={() => void loadModels()}
       />
       <Action
         title="配置 Provider"
@@ -555,6 +639,41 @@ export default function ChatCommand() {
       </List.Dropdown>
     ) : null;
 
+  const modelOptionList = modelOptions(availableModels, effectiveModel);
+  const modelAccessory =
+    modelOptionList.length > 0 ? (
+      <List.Dropdown
+        tooltip="选择模型（获取失败仍可用手动模型）"
+        value={effectiveModel}
+        storeValue={false}
+        onChange={(value) => {
+          if (value.startsWith("__")) return;
+          setSelectedModel(value);
+        }}
+      >
+        {modelOptionList.map((m) => (
+          <List.Dropdown.Item key={m.id} value={m.id} title={m.name} />
+        ))}
+        {modelsLoading ? (
+          <List.Dropdown.Item value="__loading__" title="加载模型中…" />
+        ) : null}
+        {modelsError ? (
+          <List.Dropdown.Item
+            value="__error__"
+            title={`模型列表获取失败：${modelsError}`}
+          />
+        ) : null}
+      </List.Dropdown>
+    ) : null;
+
+  const accessory =
+    sessionAccessory || modelAccessory ? (
+      <>
+        {sessionAccessory}
+        {modelAccessory}
+      </>
+    ) : null;
+
   return (
     <List
       navigationTitle={
@@ -566,9 +685,15 @@ export default function ChatCommand() {
       searchBarPlaceholder={
         turns.length ? "输入追问内容，回车发送…" : "输入问题，回车发送…"
       }
-      isLoading={loading || (session === undefined)}
+      isLoading={loading || session === undefined}
       actions={actions}
-      searchBarAccessory={sessionAccessory}
+      searchBarAccessory={accessory}
+      selectedItemId={selectedItemId}
+      onSelectionChange={(id) => {
+        const next = id ?? undefined;
+        if (next && next !== latestItemId) setFollow(false);
+        setSelectedItemId(next);
+      }}
     >
       {baseUrlError ? (
         <List.Item
@@ -576,6 +701,16 @@ export default function ChatCommand() {
           title="Base URL 配置错误"
           subtitle={baseUrlError}
           icon={Icon.ExclamationMark}
+          actions={actions}
+        />
+      ) : null}
+
+      {!baseUrlError && modelsError ? (
+        <List.Item
+          id="models-error"
+          title="模型列表获取失败（仍可用手动配置的模型继续对话）"
+          subtitle={modelsError}
+          icon={Icon.QuestionMark}
           actions={actions}
         />
       ) : null}

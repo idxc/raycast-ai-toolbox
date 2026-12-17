@@ -37,6 +37,15 @@
 - 上限：会话 ≤ 50（超出删除最旧 blob），每会话轮次 ≤ 100（超出裁剪）。
 - 新增 `tests/session-repo.test.ts`（9 项）。V0.1 的 29 项测试保持通过，合计 38。
 
+### Stage 3 — 动态模型获取（P0）
+- 新增 `src/lib/models.ts`：`resolveModel`（优先级 下拉选择 > 手动 Preferences > 首个获取到的模型）、`modelOptions`（保证手动/当前模型始终出现、去重、标注"手动配置"）。
+- `src/chat.tsx` 接入 `fetchModels`：模型下拉（searchBarAccessory），250ms 防抖加载，加载失败在行内与下拉内显示**具体原因**，并保留"刷新模型列表"动作；获取失败时仍可正常对话（回退手动 Model）。
+- 不硬编码过时模型；Model ID 仍以 Preferences 文本项为准的可选手动配置。
+- 新增 `tests/models.test.ts`（3 项），合计 41 项测试通过。
+
+### Stage 4 — 交互体验优化（P1，随本阶段一并落地）
+- 复制完整对话（Markdown 拼接 + 复制快捷键）、复制单条回答、重新生成、停止、新建/切换会话、空状态/错误状态/模型获取失败提示；流式期间选中项跟随到最新回答。
+
 ## 已验证 / 未验证（诚实记录）
 
 - 已验证（macOS, node v26.7.0, @raycast/api 2.17.1）：
