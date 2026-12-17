@@ -46,13 +46,18 @@
 ### Stage 4 — 交互体验优化（P1，随本阶段一并落地）
 - 复制完整对话（Markdown 拼接 + 复制快捷键）、复制单条回答、重新生成、停止、新建/切换会话、空状态/错误状态/模型获取失败提示；流式期间选中项跟随到最新回答。
 
+### Stage 5 — Windows 兼容性（P1，仅代码层）
+- 静态审查：源码无 `run-applescript` / AppleScript / `child_process` / `process.platform` 等 macOS 专属逻辑；`platforms: ["macOS","Windows"]`。
+- 仅使用跨平台 API：Raycast（`Clipboard`/`LocalStorage`/`getPreferenceValues`/`openExtensionPreferences`/`showToast`）+ 标准 `fetch`/`ReadableStream`/`TextDecoder`/`AbortSignal`（含无 `AbortSignal.any/timeout` 时的手写兜底）/`Intl`/`crypto.randomUUID`（含兜底）。
+- **未在真实 Windows 设备验证**（本机仅 macOS）。`ray develop` / `ray build` / 真实请求 / 快捷键 / 剪贴板在 Windows 的真机通过情况标记为 PENDING，需用户在 Windows Raycast 上执行 `npm run dev` 与 `npm run build` 后回报。
+
 ## 已验证 / 未验证（诚实记录）
 
 - 已验证（macOS, node v26.7.0, @raycast/api 2.17.1）：
   - `npm install` 成功（242 包；esbuild 已批准并 rebuild）。
   - `tsc --noEmit` 通过（0 error）。
   - `eslint src tests` 通过（0 error / 0 warning）。
-  - `node --import tsx --test` 通过：**38/38**（url 7、sse 8、provider 7、conversation 5、session-repo 9 + 冒烟相关）。
-  - `ray build -e dist -o dist` 成功（exit 0，Stage 1 与 Stage 2 后各验证一次），产出 dist/chat.js、dist/configure.js、dist/package.json、dist/plugin.json。
+  - `node --import tsx --test` 通过：**41/41**（url 7、sse 8、provider 8、conversation 5、session-repo 9、models 3，含各阶段新增测试，V0.1 的 29 项保持通过）。
+  - `ray build -e dist -o dist` 成功（exit 0；Stage 1/2/3/4 各阶段后均重新构建通过），产出 dist/chat.js、dist/configure.js、dist/package.json、dist/plugin.json。
 - 未验证：Windows 实际运行（本机仅 macOS）。代码层面已保证无 macOS 专属依赖（无 AppleScript / run-applescript），跨平台快捷键齐备。
 - 未做真实联网调用 DeepSeek（需要有效 API Key，且不在无凭据环境中测试）。SSE / 取消 / 超时 / 错误映射已用 mock fetch 单测覆盖。
