@@ -116,6 +116,8 @@ const png = Buffer.concat([
   chunk("IEND", Buffer.alloc(0)),
 ]);
 
-const out = path.join(__dirname, "..", "icon.png");
+const outDir = path.join(__dirname, "..", "assets");
+fs.mkdirSync(outDir, { recursive: true });
+const out = path.join(outDir, "icon.png");
 fs.writeFileSync(out, png);
 console.log("wrote", out, png.length, "bytes");
