@@ -13,6 +13,7 @@ import {
   openExtensionPreferences,
   showToast,
   Toast,
+  useNavigation,
 } from "@raycast/api";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -61,8 +62,41 @@ function formatTime(ms: number): string {
   }).format(new Date(ms));
 }
 
+function SessionPicker({
+  summaries,
+  activeId,
+  onPick,
+}: {
+  summaries: SessionSummary[];
+  activeId: string | undefined;
+  onPick: (id: string) => void;
+}) {
+  return (
+    <List navigationTitle="切换会话" searchBarPlaceholder="选择一个会话…">
+      {summaries.map((s) => (
+        <List.Item
+          key={s.id}
+          title={s.title}
+          subtitle={`${s.turnCount} 轮 · ${formatTime(s.updatedAt)}`}
+          icon={s.id === activeId ? Icon.Checkmark : Icon.Message}
+          actions={
+            <ActionPanel>
+              <Action
+                title="切换到此会话"
+                icon={Icon.ArrowLeft}
+                onAction={() => onPick(s.id)}
+              />
+            </ActionPanel>
+          }
+        />
+      ))}
+    </List>
+  );
+}
+
 export default function ChatCommand() {
   const preferences = getPreferenceValues<Preferences>();
+  const { push, pop } = useNavigation();
   const [session, setSession] = useState<Session | undefined>(undefined);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [summaries, setSummaries] = useState<SessionSummary[]>([]);
@@ -498,12 +532,31 @@ export default function ChatCommand() {
       <Action
         title="新建会话"
         icon={Icon.Plus}
-        shortcut={{
-          macOS: { modifiers: ["cmd", "shift"], key: "n" },
-          Windows: { modifiers: ["ctrl", "shift"], key: "n" },
-        }}
+        shortcut={Keyboard.Shortcut.Common.New}
         onAction={() => void newSession()}
       />
+      {summaries.length > 1 ? (
+        <Action
+          title="切换会话…"
+          icon={Icon.List}
+          shortcut={{
+            macOS: { modifiers: ["cmd"], key: "j" },
+            Windows: { modifiers: ["ctrl"], key: "j" },
+          }}
+          onAction={() =>
+            push(
+              <SessionPicker
+                summaries={summaries}
+                activeId={session?.id}
+                onPick={(id) => {
+                  void switchSession(id);
+                  pop();
+                }}
+              />,
+            )
+          }
+        />
+      ) : null}
       {summaries.length > 1 && session ? (
         <Action
           title="删除当前会话"
@@ -621,24 +674,6 @@ export default function ChatCommand() {
     </List.Section>
   );
 
-  const sessionAccessory =
-    summaries.length > 0 ? (
-      <List.Dropdown
-        tooltip="切换会话"
-        value={session?.id}
-        storeValue={false}
-        onChange={switchSession}
-      >
-        {summaries.map((s) => (
-          <List.Dropdown.Item
-            key={s.id}
-            value={s.id}
-            title={`${s.title} · ${s.turnCount} 轮 · ${formatTime(s.updatedAt)}`}
-          />
-        ))}
-      </List.Dropdown>
-    ) : null;
-
   const modelOptionList = modelOptions(availableModels, effectiveModel);
   const modelAccessory =
     modelOptionList.length > 0 ? (
@@ -666,13 +701,7 @@ export default function ChatCommand() {
       </List.Dropdown>
     ) : null;
 
-  const accessory =
-    sessionAccessory || modelAccessory ? (
-      <>
-        {sessionAccessory}
-        {modelAccessory}
-      </>
-    ) : null;
+  const accessory = modelAccessory;
 
   return (
     <List
@@ -722,7 +751,7 @@ export default function ChatCommand() {
           title="开始一段对话"
           description={
             providerConfig.apiKey.trim()
-              ? "在顶部输入框输入问题并回车；同一会话内追问会保留上下文，可在右上角下拉切换/新建会话。"
+              ? "在顶部输入框输入问题并回车；同一会话内追问会保留上下文。新建会话 ⌘N，切换会话 ⌘J（或 Actions 菜单）。"
               : "请先在配置中填写 API Key 与 Model ID。"
           }
         />
