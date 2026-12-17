@@ -1,0 +1,485 @@
+// Raycast AI Toolbox — AI Chat command.
+// Core chat behaviour (List-as-input, streamed Detail, throttle 40ms,
+// AbortController cancel, reasoning/answer separation, local history) is
+// adapted from Pocket AI (MIT). See NOTICE.
+
+import {
+  Action,
+  ActionPanel,
+  Clipboard,
+  getPreferenceValues,
+  Icon,
+  List,
+  openExtensionPreferences,
+  showToast,
+  Toast,
+} from "@raycast/api";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChatMessage, Preferences, Turn, TurnStatus } from "./types";
+import {
+  ProviderConfig,
+  streamChatCompletion,
+} from "./lib/provider";
+import { normalizeBaseUrl } from "./lib/url";
+import { buildMessages } from "./lib/conversation";
+import { clearHistory, loadHistory, saveHistory } from "./lib/storage";
+
+interface Request {
+  id: number;
+  messages: ChatMessage[];
+  provider: ProviderConfig;
+}
+
+function parseNumber(
+  value: string | undefined,
+  fallback: number,
+): number {
+  if (!value || !value.trim()) return fallback;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+async function fail(title: string, message?: string): Promise<void> {
+  await showToast({ style: Toast.Style.Failure, title, message });
+}
+
+export default function ChatCommand() {
+  const preferences = getPreferenceValues<Preferences>();
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [query, setQuery] = useState("");
+  const [request, setRequest] = useState<Request | undefined>(undefined);
+  const [loading, setLoading] = useState(false);
+  const [showReasoning, setShowReasoning] = useState<Record<number, boolean>>(
+    {},
+  );
+
+  const controller = useRef<AbortController | undefined>(undefined);
+  const nextId = useRef(0);
+
+  const maxTurns = parseNumber(preferences.maxContext, 10);
+  const timeoutMs = parseNumber(preferences.timeout, 120) * 1000;
+
+  const providerConfig = useMemo<ProviderConfig>(
+    () => ({
+      apiKey: preferences.apiKey ?? "",
+      baseUrl: preferences.baseUrl ?? "https://api.deepseek.com/v1",
+      model: preferences.model ?? "",
+      temperature: preferences.temperature?.trim()
+        ? parseNumber(preferences.temperature, NaN)
+        : undefined,
+      timeoutMs,
+    }),
+    [preferences, timeoutMs],
+  );
+
+  const baseUrlError = useMemo(() => {
+    try {
+      normalizeBaseUrl(providerConfig.baseUrl);
+      return undefined;
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+  }, [providerConfig.baseUrl]);
+
+  // Load persisted history once on mount.
+  useEffect(() => {
+    let active = true;
+    loadHistory()
+      .then((stored) => {
+        if (!active || stored.length === 0) return;
+        setTurns(stored);
+        nextId.current = stored.reduce((m, t) => Math.max(m, t.id), 0);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Persist history only when idle, so mid-stream renders don't thrash storage.
+  useEffect(() => {
+    if (loading) return;
+    saveHistory(turns).catch(() => undefined);
+  }, [turns, loading]);
+
+  // Cancel any in-flight request when the view unmounts.
+  useEffect(() => () => controller.current?.abort(), []);
+
+  const finishTurn = useCallback(
+    (
+      id: number,
+      status: TurnStatus,
+      answer: string,
+      reasoning: string,
+      error?: string,
+    ) => {
+      setTurns((current) =>
+        current.map((t) =>
+          t.id === id
+            ? { ...t, answer, reasoning, status, error }
+            : t,
+        ),
+      );
+    },
+    [],
+  );
+
+  const send = useCallback(
+    (text: string, replaceLast = false) => {
+      const q = text.trim();
+      if (!q) return;
+      if (baseUrlError) {
+        void fail("Base URL 配置错误", baseUrlError);
+        return;
+      }
+      if (!providerConfig.apiKey.trim()) {
+        void fail("请先配置 API Key", "在 Preferences 的密码项中填写。");
+        return;
+      }
+      if (!providerConfig.model.trim()) {
+        void fail("请先配置 Model ID", "填写你要使用的模型 id。");
+        return;
+      }
+      if (
+        providerConfig.temperature !== undefined &&
+        !Number.isFinite(providerConfig.temperature)
+      ) {
+        void fail("Temperature 无效", "请填写 0-2 之间的数字，或留空。");
+        return;
+      }
+
+      controller.current?.abort();
+
+      const previous = replaceLast
+        ? turns.slice(0, -1)
+        : turns.map((t): Turn =>
+            t.status === "streaming" ? { ...t, status: "stopped" } : t,
+          );
+
+      const messages = buildMessages(previous, q, {
+        systemPrompt: preferences.systemPrompt,
+        maxTurns,
+      });
+      const id = ++nextId.current;
+
+      setTurns([
+        ...previous,
+        {
+          id,
+          query: q,
+          answer: "",
+          reasoning: "",
+          model: providerConfig.model.trim(),
+          status: "streaming",
+        },
+      ]);
+      setQuery("");
+      setLoading(true);
+      setRequest({ id, messages, provider: { ...providerConfig } });
+    },
+    [
+      baseUrlError,
+      maxTurns,
+      preferences.systemPrompt,
+      providerConfig,
+      turns,
+    ],
+  );
+
+  // Run the streaming request whenever a new request is enqueued.
+  useEffect(() => {
+    if (!request) return;
+    const abort = new AbortController();
+    controller.current = abort;
+    let active = true;
+    let answer = "";
+    let reasoning = "";
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const flush = () => {
+      if (!active) return;
+      setTurns((current) =>
+        current.map((t) =>
+          t.id === request.id ? { ...t, answer, reasoning } : t,
+        ),
+      );
+    };
+    const schedule = () => {
+      if (timer) return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        flush();
+      }, 40);
+    };
+
+    streamChatCompletion(
+      request.provider,
+      request.messages,
+      {
+        onContent: (token) => {
+          answer += token;
+          schedule();
+        },
+        onReasoning: (token) => {
+          reasoning += token;
+          schedule();
+        },
+      },
+      abort.signal,
+    )
+      .then(() => {
+        if (active) finishTurn(request.id, "complete", answer, reasoning);
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        if (abort.signal.aborted) {
+          finishTurn(request.id, "stopped", answer, reasoning);
+        } else {
+          finishTurn(
+            request.id,
+            "error",
+            answer,
+            reasoning,
+            error instanceof Error ? error.message : String(error),
+          );
+        }
+      })
+      .finally(() => {
+        if (timer) clearTimeout(timer);
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+      abort.abort();
+      if (timer) clearTimeout(timer);
+    };
+  }, [request, finishTurn]);
+
+  const stop = useCallback(() => {
+    controller.current?.abort();
+    setTurns((current) =>
+      current.map((t): Turn =>
+        t.status === "streaming" ? { ...t, status: "stopped" } : t,
+      ),
+    );
+    setLoading(false);
+  }, []);
+
+  const newConversation = useCallback(() => {
+    controller.current?.abort();
+    setRequest(undefined);
+    setTurns([]);
+    setQuery("");
+    setLoading(false);
+    setShowReasoning({});
+    clearHistory().catch(() => undefined);
+  }, []);
+
+  const last = turns.at(-1);
+  const canStop = loading && !query.trim();
+  const lastAnswer = last?.answer;
+
+  const actions = (
+    <ActionPanel>
+      <Action
+        title={
+          canStop ? "停止生成" : turns.length ? "发送追问" : "发送给 AI"
+        }
+        icon={canStop ? Icon.Stop : Icon.Message}
+        onAction={
+          canStop
+            ? stop
+            : () => {
+                if (query.trim()) send(query);
+                else void fail("请在顶部输入框输入内容");
+              }
+        }
+      />
+      {lastAnswer ? (
+        <Action.CopyToClipboard
+          title="复制最终回答"
+          content={lastAnswer}
+          shortcut={{
+            macOS: { modifiers: ["cmd"], key: "c" },
+            Windows: { modifiers: ["ctrl"], key: "c" },
+          }}
+        />
+      ) : null}
+      {last && !loading ? (
+        <Action
+          title={last.status === "error" ? "重试上一条请求" : "重新生成回答"}
+          icon={Icon.ArrowClockwise}
+          shortcut={{
+            macOS: { modifiers: ["cmd"], key: "r" },
+            Windows: { modifiers: ["ctrl"], key: "r" },
+          }}
+          onAction={() => send(last.query, true)}
+        />
+      ) : null}
+      <Action
+        title="新建对话"
+        icon={Icon.Plus}
+        shortcut={{
+          macOS: { modifiers: ["cmd", "shift"], key: "n" },
+          Windows: { modifiers: ["ctrl", "shift"], key: "n" },
+        }}
+        onAction={newConversation}
+      />
+      <Action
+        title="使用剪贴板内容提问"
+        icon={Icon.Clipboard}
+        shortcut={{
+          macOS: { modifiers: ["cmd", "shift"], key: "v" },
+          Windows: { modifiers: ["ctrl", "shift"], key: "v" },
+        }}
+        onAction={async () => {
+          const text = await Clipboard.readText();
+          if (text?.trim()) send(text);
+          else void fail("剪贴板为空");
+        }}
+      />
+      <Action
+        title="配置 Provider"
+        icon={Icon.Gear}
+        onAction={openExtensionPreferences}
+      />
+    </ActionPanel>
+  );
+
+  const renderAnswer = (turn: Turn) => (
+    <List.Section key={`ai-${turn.id}`} title="AI">
+      {turn.reasoning && showReasoning[turn.id] ? (
+        <List.Item
+          id={`turn-${turn.id}-reasoning`}
+          title="推理过程"
+          detail={<List.Item.Detail markdown={turn.reasoning} />}
+          icon={Icon.Lightbulb}
+          actions={actions}
+        />
+      ) : null}
+
+      {turn.status === "streaming" && !turn.answer ? (
+        <List.Item
+          id={`turn-${turn.id}-waiting`}
+          title="等待首字…"
+          icon={Icon.Spinner}
+          actions={actions}
+        />
+      ) : null}
+
+      {turn.error ? (
+        <List.Item
+          id={`turn-${turn.id}-error`}
+          title="请求失败"
+          subtitle={turn.error}
+          detail={<List.Item.Detail markdown={turn.error} />}
+          icon={Icon.ExclamationMark}
+          actions={actions}
+        />
+      ) : null}
+
+      {turn.status === "stopped" && !turn.answer ? (
+        <List.Item
+          id={`turn-${turn.id}-stopped`}
+          title="已停止生成"
+          icon={Icon.Stop}
+          actions={actions}
+        />
+      ) : null}
+
+      {turn.answer ? (
+        <List.Item
+          id={`turn-${turn.id}-answer`}
+          title={turn.model || "AI"}
+          accessories={
+            turn.reasoning
+              ? [{ text: showReasoning[turn.id] ? "隐藏推理" : "查看推理" }]
+              : []
+          }
+          detail={
+            <List.Item.Detail
+              markdown={turn.answer}
+              isLoading={turn.status === "streaming"}
+            />
+          }
+          actions={
+            <ActionPanel>
+              <Action.CopyToClipboard
+                title="复制此回答"
+                content={turn.answer}
+              />
+              {turn.reasoning ? (
+                <Action
+                  title={
+                    showReasoning[turn.id] ? "隐藏推理过程" : "查看推理过程"
+                  }
+                  icon={Icon.Lightbulb}
+                  onAction={() =>
+                    setShowReasoning((s) => ({
+                      ...s,
+                      [turn.id]: !s[turn.id],
+                    }))
+                  }
+                />
+              ) : null}
+            </ActionPanel>
+          }
+        />
+      ) : null}
+    </List.Section>
+  );
+
+  return (
+    <List
+      navigationTitle="Raycast AI Toolbox · AI Chat"
+      navigationSubtitle={
+        providerConfig.model
+          ? `Model: ${providerConfig.model}`
+          : "未配置 Model ID"
+      }
+      searchText={query}
+      onSearchTextChange={setQuery}
+      filtering={false}
+      searchBarPlaceholder={
+        turns.length ? "输入追问内容，回车发送…" : "输入问题，回车发送…"
+      }
+      isLoading={loading}
+      actions={actions}
+    >
+      {baseUrlError ? (
+        <List.Item
+          id="base-url-error"
+          title="Base URL 配置错误"
+          subtitle={baseUrlError}
+          icon={Icon.ExclamationMark}
+          actions={actions}
+        />
+      ) : null}
+
+      {turns.length === 0 && !baseUrlError ? (
+        <List.EmptyView
+          icon={Icon.Message}
+          title="开始一段对话"
+          description={
+            providerConfig.apiKey.trim()
+              ? "在顶部输入框输入问题并回车；后续追问会保留上下文。"
+              : "请先在配置中填写 API Key 与 Model ID。"
+          }
+        />
+      ) : null}
+
+      {turns.map((turn) => [
+        <List.Section key={`you-${turn.id}`} title="你">
+          <List.Item
+            id={`turn-${turn.id}-query`}
+            title={turn.query}
+            icon={Icon.Person}
+            actions={actions}
+          />
+        </List.Section>,
+        renderAnswer(turn),
+      ])}
+    </List>
+  );
+}
