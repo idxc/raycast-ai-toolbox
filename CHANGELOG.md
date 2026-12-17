@@ -24,6 +24,11 @@
 
 ## 已验证 / 未验证（诚实记录）
 
-- 已验证：见验收汇报中的 `npm install`、`tsc --noEmit`、`eslint`、`node --test` 实际结果。
-- 未验证：`ray build`（本机未安装 Raycast `ray` CLI）。需在启用 `ray` CLI 后运行 `npm run build`。
-- 未验证：Windows 实际运行（仅有 macOS 环境），代码层面保证无 macOS 专属依赖。
+- 已验证（macOS, node v26.7.0, @raycast/api 2.17.1）：
+  - `npm install` 成功（242 包；esbuild 已批准并 rebuild）。
+  - `tsc --noEmit` 通过（0 error）。
+  - `eslint src tests` 通过（0 error / 0 warning）。
+  - `node --import tsx --test` 通过：29/29（url 7、sse 8、provider 7、conversation 5 等）。
+  - `ray build -e dist -o dist` 成功（exit 0），产出 dist/chat.js、dist/configure.js、dist/package.json、dist/plugin.json。
+- 未验证：Windows 实际运行（本机仅 macOS）。代码层面已保证无 macOS 专属依赖（无 AppleScript / run-applescript），跨平台快捷键齐备。
+- 未做真实联网调用 DeepSeek（需要有效 API Key，且不在无凭据环境中测试）。SSE / 取消 / 超时 / 错误映射已用 mock fetch 单测覆盖。
