@@ -59,6 +59,21 @@ Windows 实际运行需在 Windows 版 Raycast 中执行 `ray develop` / `ray bu
 - API Key 只存在于 Raycast 加密的密码型 Preference 中。
 - 聊天历史（LocalStorage）只保存 query / answer / reasoning / model / status，绝不包含密钥。
 
+## 真实 DeepSeek 冒烟测试（Stage 1）
+
+真实接口测试**必须由用户在本地完成**；密钥只能通过环境变量或 `.smoke.env`（已 gitignore）提供，**切勿粘贴到聊天**。脚本复用 `src/lib` 真实代码，逐项验证：API Key 读取、Base URL、Model ID、单轮、SSE 流式、多轮上下文、主动停止、错误映射，输出**全程脱敏**，密钥不打印、不写日志、不写 LocalStorage。
+
+```bash
+# 无凭据连通/错误探测（安全，可在 CI/本地直接跑）
+npm run smoke:probe
+
+# 完整真实测试（需要你的有效 Key）
+cp .smoke.env.example .smoke.env   # 编辑填入 DEEPSEEK_API_KEY / DEEPSEEK_MODEL
+npm run smoke
+```
+
+Raycast 内的等价手测：命令「AI Chat」→「配置 Provider」填 Key/Model → 依次验证发送、流式、追问保留上下文、停止、错误提示。
+
 ## 许可证
 
 MIT。版权归属与第三方来源声明见 `LICENSE` 与 `NOTICE`。

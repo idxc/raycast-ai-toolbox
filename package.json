@@ -92,7 +92,9 @@
     "lint": "ray lint",
     "lint:eslint": "eslint src tests",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test tests/*.test.ts"
+    "test": "node --import tsx --test --test-timeout=10000 tests/*.test.ts",
+    "smoke": "node --import tsx scripts/smoke.ts",
+    "smoke:probe": "node --import tsx scripts/smoke.ts --no-auth"
   },
   "dependencies": {
     "@raycast/api": "^2.10.1",
