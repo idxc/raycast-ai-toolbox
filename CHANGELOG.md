@@ -22,13 +22,28 @@
 - 其他无关功能：`dictionary.tsx`、`translator.tsx`、`polisher.tsx`。
 - 依赖：`@openclaw/gateway-client`、`@openclaw/gateway-protocol`（及任何 AppleScript 依赖，本项目不引入）。
 
+## V0.2
+
+### Stage 1 — 真实 DeepSeek 冒烟测试脚手架
+- 新增 `scripts/smoke.ts`：复用真实 `src/lib` 模块，逐项验证 API Key 读取 / Base URL / Model ID / 单轮 / SSE 流式 / 多轮上下文 / 主动停止 / 错误映射；输出全程脱敏，密钥不打印、不写日志、不写 LocalStorage。
+- 新增 npm 脚本 `smoke`、`smoke:probe`；`.smoke.env.example`；`.gitignore` 忽略 `.smoke.env` / `.env`。
+- 已在 macOS 对 `api.deepseek.com` 实测无凭据探针：连通、Base URL 正确、真实 HTTP 401 → 映射提示生效。认证类检查需用户本地 Key 运行，未声称通过。
+
+### Stage 2 — 多会话历史（P0）
+- 新增 `src/lib/kv.ts`（KV 抽象）、`src/lib/session-repo.ts`（会话仓储：新建/切换/删除/自动标题/最近优先/上限/重启恢复，可注入时钟与 id 以便测试）。
+- `src/types.ts` 新增 `Session` / `SessionSummary`（不含任何密钥字段）。
+- `src/lib/storage.ts` 重写为 Raycast LocalStorage ↔ 仓储的接线层，移除旧单历史函数。
+- `src/chat.tsx` 改造为多会话：右上角 `List.Dropdown` 切换会话，动作含新建/删除当前/复制完整对话；首条提问自动生成标题；空闲时持久化到当前会话；挂载时恢复最近会话。
+- 上限：会话 ≤ 50（超出删除最旧 blob），每会话轮次 ≤ 100（超出裁剪）。
+- 新增 `tests/session-repo.test.ts`（9 项）。V0.1 的 29 项测试保持通过，合计 38。
+
 ## 已验证 / 未验证（诚实记录）
 
 - 已验证（macOS, node v26.7.0, @raycast/api 2.17.1）：
   - `npm install` 成功（242 包；esbuild 已批准并 rebuild）。
   - `tsc --noEmit` 通过（0 error）。
   - `eslint src tests` 通过（0 error / 0 warning）。
-  - `node --import tsx --test` 通过：29/29（url 7、sse 8、provider 7、conversation 5 等）。
-  - `ray build -e dist -o dist` 成功（exit 0），产出 dist/chat.js、dist/configure.js、dist/package.json、dist/plugin.json。
+  - `node --import tsx --test` 通过：**38/38**（url 7、sse 8、provider 7、conversation 5、session-repo 9 + 冒烟相关）。
+  - `ray build -e dist -o dist` 成功（exit 0，Stage 1 与 Stage 2 后各验证一次），产出 dist/chat.js、dist/configure.js、dist/package.json、dist/plugin.json。
 - 未验证：Windows 实际运行（本机仅 macOS）。代码层面已保证无 macOS 专属依赖（无 AppleScript / run-applescript），跨平台快捷键齐备。
 - 未做真实联网调用 DeepSeek（需要有效 API Key，且不在无凭据环境中测试）。SSE / 取消 / 超时 / 错误映射已用 mock fetch 单测覆盖。

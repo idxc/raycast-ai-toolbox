@@ -1,7 +1,6 @@
-// Raycast AI Toolbox — AI Chat command.
-// Core chat behaviour (List-as-input, streamed Detail, throttle 40ms,
-// AbortController cancel, reasoning/answer separation, local history) is
-// adapted from Pocket AI (MIT). See NOTICE.
+// Raycast AI Toolbox — AI Chat command (multi-session).
+// Streaming / cancel / throttle / reasoning separation adapted from Pocket AI
+// (MIT). See NOTICE. Sessions are persisted via sessionRepo (never the key).
 
 import {
   Action,
@@ -16,14 +15,19 @@ import {
   Toast,
 } from "@raycast/api";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChatMessage, Preferences, Turn, TurnStatus } from "./types";
 import {
-  ProviderConfig,
-  streamChatCompletion,
-} from "./lib/provider";
+  ChatMessage,
+  Preferences,
+  Session,
+  SessionSummary,
+  Turn,
+  TurnStatus,
+} from "./types";
+import { ProviderConfig, streamChatCompletion } from "./lib/provider";
 import { normalizeBaseUrl } from "./lib/url";
 import { buildMessages } from "./lib/conversation";
-import { clearHistory, loadHistory, saveHistory } from "./lib/storage";
+import { deriveTitle } from "./lib/session-repo";
+import { sessionRepo } from "./lib/storage";
 
 interface Request {
   id: number;
@@ -31,10 +35,7 @@ interface Request {
   provider: ProviderConfig;
 }
 
-function parseNumber(
-  value: string | undefined,
-  fallback: number,
-): number {
+function parseNumber(value: string | undefined, fallback: number): number {
   if (!value || !value.trim()) return fallback;
   const n = Number(value);
   return Number.isFinite(n) ? n : fallback;
@@ -44,9 +45,21 @@ async function fail(title: string, message?: string): Promise<void> {
   await showToast({ style: Toast.Style.Failure, title, message });
 }
 
+function formatTime(ms: number): string {
+  if (!ms) return "";
+  return new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(ms));
+}
+
 export default function ChatCommand() {
   const preferences = getPreferenceValues<Preferences>();
+  const [session, setSession] = useState<Session | undefined>(undefined);
   const [turns, setTurns] = useState<Turn[]>([]);
+  const [summaries, setSummaries] = useState<SessionSummary[]>([]);
   const [query, setQuery] = useState("");
   const [request, setRequest] = useState<Request | undefined>(undefined);
   const [loading, setLoading] = useState(false);
@@ -56,6 +69,14 @@ export default function ChatCommand() {
 
   const controller = useRef<AbortController | undefined>(undefined);
   const nextId = useRef(0);
+  const sessionRef = useRef<Session | undefined>(undefined);
+  const turnsRef = useRef<Turn[]>([]);
+  useEffect(() => {
+    sessionRef.current = session;
+  }, [session]);
+  useEffect(() => {
+    turnsRef.current = turns;
+  }, [turns]);
 
   const maxTurns = parseNumber(preferences.maxContext, 10);
   const timeoutMs = parseNumber(preferences.timeout, 120) * 1000;
@@ -82,14 +103,25 @@ export default function ChatCommand() {
     }
   }, [providerConfig.baseUrl]);
 
-  // Load persisted history once on mount.
+  const refreshSummaries = useCallback(async () => {
+    try {
+      setSummaries(await sessionRepo.listSummaries());
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  // Resume the most recent session once on mount.
   useEffect(() => {
     let active = true;
-    loadHistory()
-      .then((stored) => {
-        if (!active || stored.length === 0) return;
-        setTurns(stored);
-        nextId.current = stored.reduce((m, t) => Math.max(m, t.id), 0);
+    sessionRepo
+      .ensureActive(providerConfig.model)
+      .then((s) => {
+        if (!active) return;
+        setSession(s);
+        setTurns(s.turns);
+        nextId.current = s.turns.reduce((m, t) => Math.max(m, t.id), 0);
+        return refreshSummaries();
       })
       .catch(() => undefined);
     return () => {
@@ -97,14 +129,27 @@ export default function ChatCommand() {
     };
   }, []);
 
-  // Persist history only when idle, so mid-stream renders don't thrash storage.
+  // Persist the current session only when idle (avoid mid-stream thrash).
   useEffect(() => {
-    if (loading) return;
-    saveHistory(turns).catch(() => undefined);
-  }, [turns, loading]);
+    if (loading || !session) return;
+    sessionRepo
+      .saveSession({ ...session, turns })
+      .then(refreshSummaries)
+      .catch(() => undefined);
+  }, [session, turns, loading, refreshSummaries]);
 
-  // Cancel any in-flight request when the view unmounts.
+  // Abort any in-flight request on unmount.
   useEffect(() => () => controller.current?.abort(), []);
+
+  const persistCurrent = useCallback(async () => {
+    const cur = sessionRef.current;
+    if (!cur) return;
+    try {
+      await sessionRepo.saveSession({ ...cur, turns: turnsRef.current });
+    } catch {
+      /* ignore */
+    }
+  }, []);
 
   const finishTurn = useCallback(
     (
@@ -116,9 +161,7 @@ export default function ChatCommand() {
     ) => {
       setTurns((current) =>
         current.map((t) =>
-          t.id === id
-            ? { ...t, answer, reasoning, status, error }
-            : t,
+          t.id === id ? { ...t, answer, reasoning, status, error } : t,
         ),
       );
     },
@@ -162,6 +205,7 @@ export default function ChatCommand() {
         maxTurns,
       });
       const id = ++nextId.current;
+      const model = providerConfig.model.trim();
 
       setTurns([
         ...previous,
@@ -170,19 +214,27 @@ export default function ChatCommand() {
           query: q,
           answer: "",
           reasoning: "",
-          model: providerConfig.model.trim(),
+          model,
           status: "streaming",
         },
       ]);
       setQuery("");
       setLoading(true);
       setRequest({ id, messages, provider: { ...providerConfig } });
+
+      // Auto-title a fresh session from its first question.
+      if (session && previous.length === 0 && session.title === "新对话") {
+        setSession({ ...session, title: deriveTitle(q), model });
+      } else if (session && session.model !== model) {
+        setSession({ ...session, model });
+      }
     },
     [
       baseUrlError,
       maxTurns,
       preferences.systemPrompt,
       providerConfig,
+      session,
       turns,
     ],
   );
@@ -267,26 +319,75 @@ export default function ChatCommand() {
     setLoading(false);
   }, []);
 
-  const newConversation = useCallback(() => {
+  const newSession = useCallback(async () => {
     controller.current?.abort();
-    setRequest(undefined);
+    await persistCurrent();
+    const s = await sessionRepo.createSession(providerConfig.model);
+    setSession(s);
     setTurns([]);
     setQuery("");
+    setRequest(undefined);
     setLoading(false);
     setShowReasoning({});
-    clearHistory().catch(() => undefined);
-  }, []);
+    nextId.current = 0;
+    await refreshSummaries();
+  }, [persistCurrent, providerConfig.model, refreshSummaries]);
+
+  const switchSession = useCallback(
+    async (id: string) => {
+      if (!id || id === sessionRef.current?.id) return;
+      controller.current?.abort();
+      await persistCurrent();
+      const s = await sessionRepo.getSession(id);
+      if (!s) {
+        await refreshSummaries();
+        return;
+      }
+      setSession(s);
+      setTurns(s.turns);
+      setRequest(undefined);
+      setLoading(false);
+      setShowReasoning({});
+      nextId.current = s.turns.reduce((m, t) => Math.max(m, t.id), 0);
+      await sessionRepo.setActiveId(id);
+      await refreshSummaries();
+    },
+    [persistCurrent, refreshSummaries],
+  );
+
+  const deleteCurrent = useCallback(async () => {
+    const id = sessionRef.current?.id;
+    if (!id) return;
+    controller.current?.abort();
+    const { nextActiveId } = await sessionRepo.deleteSession(id);
+    if (nextActiveId) {
+      const s = await sessionRepo.getSession(nextActiveId);
+      setSession(s ?? undefined);
+      setTurns(s?.turns ?? []);
+      nextId.current = s ? s.turns.reduce((m, t) => Math.max(m, t.id), 0) : 0;
+    } else {
+      const s = await sessionRepo.createSession(providerConfig.model);
+      setSession(s);
+      setTurns([]);
+      nextId.current = 0;
+    }
+    setRequest(undefined);
+    setLoading(false);
+    setShowReasoning({});
+    await refreshSummaries();
+  }, [providerConfig.model, refreshSummaries]);
 
   const last = turns.at(-1);
   const canStop = loading && !query.trim();
   const lastAnswer = last?.answer;
+  const transcript = turns
+    .map((t) => `## 你\n\n${t.query}\n\n## AI\n\n${t.answer}`)
+    .join("\n\n---\n\n");
 
   const actions = (
     <ActionPanel>
       <Action
-        title={
-          canStop ? "停止生成" : turns.length ? "发送追问" : "发送给 AI"
-        }
+        title={canStop ? "停止生成" : turns.length ? "发送追问" : "发送给 AI"}
         icon={canStop ? Icon.Stop : Icon.Message}
         onAction={
           canStop
@@ -298,13 +399,13 @@ export default function ChatCommand() {
         }
       />
       {lastAnswer ? (
+        <Action.CopyToClipboard title="复制最终回答" content={lastAnswer} />
+      ) : null}
+      {transcript ? (
         <Action.CopyToClipboard
-          title="复制最终回答"
-          content={lastAnswer}
-          shortcut={{
-            macOS: { modifiers: ["cmd"], key: "c" },
-            Windows: { modifiers: ["ctrl"], key: "c" },
-          }}
+          title="复制完整对话"
+          content={transcript}
+          shortcut={Keyboard.Shortcut.Common.Copy}
         />
       ) : null}
       {last && !loading ? (
@@ -316,14 +417,22 @@ export default function ChatCommand() {
         />
       ) : null}
       <Action
-        title="新建对话"
+        title="新建会话"
         icon={Icon.Plus}
         shortcut={{
           macOS: { modifiers: ["cmd", "shift"], key: "n" },
           Windows: { modifiers: ["ctrl", "shift"], key: "n" },
         }}
-        onAction={newConversation}
+        onAction={() => void newSession()}
       />
+      {summaries.length > 1 && session ? (
+        <Action
+          title="删除当前会话"
+          icon={Icon.Trash}
+          style={Action.Style.Destructive}
+          onAction={() => void deleteCurrent()}
+        />
+      ) : null}
       <Action
         title="使用剪贴板内容提问"
         icon={Icon.Clipboard}
@@ -428,12 +537,28 @@ export default function ChatCommand() {
     </List.Section>
   );
 
+  const sessionAccessory =
+    summaries.length > 0 ? (
+      <List.Dropdown
+        tooltip="切换会话"
+        value={session?.id}
+        storeValue={false}
+        onChange={switchSession}
+      >
+        {summaries.map((s) => (
+          <List.Dropdown.Item
+            key={s.id}
+            value={s.id}
+            title={`${s.title} · ${s.turnCount} 轮 · ${formatTime(s.updatedAt)}`}
+          />
+        ))}
+      </List.Dropdown>
+    ) : null;
+
   return (
     <List
       navigationTitle={
-        providerConfig.model
-          ? `AI Chat · ${providerConfig.model}`
-          : "AI Chat · 未配置 Model"
+        session ? `AI Chat · ${session.title}` : "AI Chat · Raycast AI Toolbox"
       }
       searchText={query}
       onSearchTextChange={setQuery}
@@ -441,8 +566,9 @@ export default function ChatCommand() {
       searchBarPlaceholder={
         turns.length ? "输入追问内容，回车发送…" : "输入问题，回车发送…"
       }
-      isLoading={loading}
+      isLoading={loading || (session === undefined)}
       actions={actions}
+      searchBarAccessory={sessionAccessory}
     >
       {baseUrlError ? (
         <List.Item
@@ -454,13 +580,13 @@ export default function ChatCommand() {
         />
       ) : null}
 
-      {turns.length === 0 && !baseUrlError ? (
+      {session && turns.length === 0 && !baseUrlError ? (
         <List.EmptyView
           icon={Icon.Message}
           title="开始一段对话"
           description={
             providerConfig.apiKey.trim()
-              ? "在顶部输入框输入问题并回车；后续追问会保留上下文。"
+              ? "在顶部输入框输入问题并回车；同一会话内追问会保留上下文，可在右上角下拉切换/新建会话。"
               : "请先在配置中填写 API Key 与 Model ID。"
           }
         />

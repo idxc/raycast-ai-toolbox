@@ -38,3 +38,22 @@ export interface Turn {
   status: TurnStatus;
   error?: string;
 }
+
+/** A single conversation. NEVER contains the API key or any secret. */
+export interface Session {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  model: string;
+  turns: Turn[];
+}
+
+/** Lightweight entry kept in the session index (recent-first). */
+export interface SessionSummary {
+  id: string;
+  title: string;
+  updatedAt: number;
+  turnCount: number;
+  model: string;
+}
