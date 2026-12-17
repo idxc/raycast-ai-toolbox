@@ -2,7 +2,7 @@
   "name": "raycast-ai-chat-toolbox",
   "title": "Raycast AI Toolbox",
   "description": "Lightweight DeepSeek AI chat in Raycast, powered by your own API key. No Raycast Pro, no built-in AI.",
-  "icon": "assets/icon.png",
+  "icon": "icon.png",
   "author": "Raycast AI Toolbox contributors",
   "license": "MIT",
   "platforms": [
