@@ -1,5 +1,5 @@
 {
-  "name": "raycast-ai-chat-toolbox",
+  "name": "raycast-ai-toolbox",
   "title": "Raycast AI Toolbox",
   "description": "Lightweight DeepSeek AI chat in Raycast, powered by your own API key. No Raycast Pro, no built-in AI.",
   "icon": "icon.png",
